@@ -200,6 +200,7 @@
 		<xs:restriction base="xs:string">
 			<xs:enumeration value="PaymentLineDetail" />
 			<xs:enumeration value="DiscountLineDetail" />
+			<xs:enumeration value="LineLevelDiscountLineDetail" />
 			<xs:enumeration value="TaxLineDetail" />
 			<xs:enumeration value="SalesItemLineDetail" />
 			<xs:enumeration value="ItemBasedExpenseLineDetail" />
@@ -4838,7 +4839,10 @@
 								the date when the transaction is created in the system. [br
 								/]For "posting" transactions, this is the posting date that
 								affects the financial statements. If the date is not supplied,
-								the current date on the server is used.
+								the current date on the server is used. For QBO Advanced and
+								IES companies with posting-date separation enabled, PostingDate,
+								not TxnDate, determines the GL posting period; see PostingDate
+								and DocumentDate on posting transaction types.
 								Description: QBW: The
 								nominal, user entered, date of the transaction. [br /]Often, but
 								not required to be, the date the transaction was created in the
@@ -5842,6 +5846,47 @@
 		<xs:complexContent>
 			<xs:extension base="SalesTransaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="Deposit" type="xs:decimal" minOccurs="0"
 								maxOccurs="1">
 						<xs:annotation>
@@ -6250,6 +6295,47 @@
 		<xs:complexContent>
 			<xs:extension base="SalesTransaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="SalesReceiptEx" type="IntuitAnyType"
 								minOccurs="0" maxOccurs="1">
 						<xs:annotation>
@@ -6665,6 +6751,17 @@
 						</xs:documentation>
 					</xs:annotation>
 				</xs:element>
+				<xs:element name="LineLevelDiscountLineDetail" type="LineLevelDiscountLineDetail">
+					<xs:annotation>
+						<xs:documentation>
+							Product: QBO
+							Description: Line-level discount that applies to
+							a source SalesItemLineDetail in the same transaction, identified
+							by SourceLineRef. Distinct from the transaction-level
+							DiscountLineDetail footer.
+						</xs:documentation>
+					</xs:annotation>
+				</xs:element>
 				<xs:element name="TaxLineDetail" type="TaxLineDetail">
 					<xs:annotation>
 						<xs:documentation>
@@ -6985,6 +7082,33 @@
 								Product: ALL
 								Description: Internal use only:
 								extension place holder for DiscountDetail
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+				</xs:sequence>
+			</xs:extension>
+		</xs:complexContent>
+	</xs:complexType>
+	<xs:complexType name="LineLevelDiscountLineDetail">
+		<xs:annotation>
+			<xs:documentation>
+				Product: QBO
+				Description: Per-item line-level discount block.
+				PercentBased=true requires DiscountPercent. PercentBased=false
+				requires Line.Amount. SourceLineRef is required and must reference
+				an existing SalesItemLineDetail.Id in the same transaction.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexContent>
+			<xs:extension base="DiscountOverride">
+				<xs:sequence>
+					<xs:element name="SourceLineRef" type="ReferenceType">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: Reference to the Line.Id of the
+								SalesItemLineDetail this discount applies to. Required on
+								create and update. Must remain stable through sparse update.
 							</xs:documentation>
 						</xs:annotation>
 					</xs:element>
@@ -9254,6 +9378,47 @@
 		<xs:complexContent>
 			<xs:extension base="Transaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="AccountRef" type="ReferenceType"
 								minOccurs="0">
 						<xs:annotation>
@@ -9504,6 +9669,47 @@
 		<xs:complexContent>
 			<xs:extension base="PurchaseByVendor">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="PayerRef" type="ReferenceType"
 								minOccurs="0">
 						<xs:annotation>
@@ -9617,6 +9823,47 @@
 		<xs:complexContent>
 			<xs:extension base="PurchaseByVendor">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="VendorAddr" type="PhysicalAddress" minOccurs="0">
 						<xs:annotation>
 							<xs:documentation>
@@ -9671,6 +9918,47 @@
 		<xs:complexContent>
 			<xs:extension base="Transaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="VendorRef" type="ReferenceType" minOccurs="0">
 						<xs:annotation>
 							<xs:documentation>
@@ -9959,6 +10247,47 @@
 		<xs:complexContent>
 			<xs:extension base="Transaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="CustomerRef" type="ReferenceType"
 								minOccurs="0">
 						<xs:annotation>
@@ -10366,6 +10695,47 @@
 		<xs:complexContent>
 			<xs:extension base="Transaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="ShippingAdjustment" type="xs:boolean"
 						minOccurs="0">
 						<xs:annotation>
@@ -11279,6 +11649,47 @@
 		<xs:complexContent>
 			<xs:extension base="Transaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="VendorRef" type="ReferenceType"
 								minOccurs="0">
 						<xs:annotation>
@@ -11377,6 +11788,47 @@
 		<xs:complexContent>
 			<xs:extension base="Transaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="DepositToAccountRef" type="ReferenceType"
 								minOccurs="0">
 						<xs:annotation>
@@ -11445,6 +11897,47 @@
 		<xs:complexContent>
 			<xs:extension base="Transaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="FromAccountRef" type="ReferenceType"
 								minOccurs="0">
 						<xs:annotation>
@@ -11664,6 +12157,47 @@
 		<xs:complexContent>
 			<xs:extension base="SalesTransaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="RemainingCredit" type="xs:decimal"
 								minOccurs="0">
 						<xs:annotation>
@@ -11704,6 +12238,47 @@
 		<xs:complexContent>
 			<xs:extension base="SalesTransaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="RemainingCredit" type="xs:decimal"
 								minOccurs="0">
 						<xs:annotation>
@@ -11734,6 +12309,47 @@
 		<xs:complexContent>
 			<xs:extension base="Transaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="CreditCardAccountRef" type="ReferenceType" minOccurs="0">
 						<xs:annotation>
 							<xs:documentation>Credit Card account for which a payment is being entered.
@@ -12299,6 +12915,47 @@
 		<xs:complexContent>
 			<xs:extension base="Transaction">
 				<xs:sequence>
+					<xs:element name="DocumentDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date on the source document
+								(invoice, bill, check). Populated only for companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; absent otherwise.
+								When populated, always equals TxnDate. Exposed
+								alongside PostingDate so API clients can distinguish
+								"legacy company, feature never enabled" (both absent)
+								from "feature enabled, transaction deliberately
+								unposted" (DocumentDate populated, PostingDate absent).
+								AR/AP aging, due dates, terms, printing, bank
+								reconciliation, FX rate lookup and sales-tax period
+								continue to read TxnDate — the semantics of
+								DocumentDate and TxnDate are identical when
+								DocumentDate is populated.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
+					<xs:element name="PostingDate" type="xs:date" minOccurs="0">
+						<xs:annotation>
+							<xs:documentation>
+								Product: QBO
+								Description: The date this transaction posts to
+								the general ledger and determines its GL posting
+								period, distinct from TxnDate, the document date.
+								Only exposed for QBO Advanced and IES companies
+								with the "Allow mismatch between posting date and
+								document date" option enabled; otherwise this field
+								is hidden and PostingDate always matches TxnDate.
+								By default, PostingDate equals TxnDate; if TxnDate
+								falls in a closed period, PostingDate automatically
+								rolls forward to the first day of the next open period.
+								Once a transaction's PostingDate falls in a closed
+								period, no GL-impacting edit is permitted without
+								explicitly reopening that period.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:element>
 					<xs:element name="Adjustment" type="xs:boolean"
 								minOccurs="0">
 						<xs:annotation>
