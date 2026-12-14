@@ -233,6 +233,19 @@ namespace Intuit.Ipp.Core
         public IExtendedRetry ExtendedRetryException { get; set; }
 
         /// <summary>
+        /// Gives a policy created without a ServiceContext the context of the call using it.
+        /// The context is needed to read the error response when retries run out.
+        /// </summary>
+        /// <param name="context">The service context of the call.</param>
+        internal void SetContextIfMissing(ServiceContext context)
+        {
+            if (this.context == null)
+            {
+                this.context = context;
+            }
+        }
+
+        /// <summary>
         /// Repetitively executes the specified action while it satisfies the current retry policy.
         /// </summary>
         /// <param name="action">A delegate representing the executable action which doesn't return any results.</param>

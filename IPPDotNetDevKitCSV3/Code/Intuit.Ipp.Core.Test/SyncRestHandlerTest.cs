@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Configuration;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using Intuit.Ipp.Core.Rest;
 using Intuit.Ipp.Data;
 using Intuit.Ipp.Security;
@@ -142,8 +144,9 @@ namespace Intuit.Ipp.Core.Test
             string resourceUri = string.Format("v3/company/{0}/account/{1}", serviceContext.RealmId, AccountId);
             RequestParameters parameters = new RequestParameters(resourceUri, HttpVerbType.GET, CoreConstants.CONTENTTYPE_TEXTXML);
             HttpWebRequest request = handler.PrepareRequest(parameters, null);
-            string response = handler.GetResponse(request);
-            Assert.IsTrue(string.IsNullOrWhiteSpace(response));
+            IdsException exception = Assert.ThrowsException<IdsException>(() => handler.GetResponse(request));
+            Assert.IsInstanceOfType(exception.InnerException, typeof(CommunicationException));
+            Assert.IsInstanceOfType(exception.InnerException.InnerException, typeof(WebException));
         }
 
         /// <summary>
@@ -252,8 +255,8 @@ namespace Intuit.Ipp.Core.Test
                 // The first call is answered with the intuit_tid header, the second one without it.
                 System.Threading.Tasks.Task.Run(() =>
                 {
-                    RespondWithFault(listener, faultResponse, intuitTid);
-                    RespondWithFault(listener, faultResponse, null);
+                    RespondWithOk(listener, faultResponse, intuitTid);
+                    RespondWithOk(listener, faultResponse, null);
                 });
 
                 ServiceContext serviceContext = new ServiceContext("1234567890", IntuitServicesType.QBO, new OAuth2RequestValidator("bearertoken"));
@@ -276,6 +279,144 @@ namespace Intuit.Ipp.Core.Test
         }
 
         /// <summary>
+        /// A call that times out throws an exception carrying the WebException and the caller's TrackingID,
+        /// instead of returning an empty response.
+        /// </summary>
+        [TestMethod]
+        public void GetResponseTimeoutCarriesWebExceptionAndTrackingIdTest()
+        {
+            string baseUrl = string.Format("http://localhost:{0}/", GetFreePort());
+            ManualResetEventSlim releaseRequest = new ManualResetEventSlim(false);
+
+            HttpListener listener = new HttpListener();
+            listener.Prefixes.Add(baseUrl);
+            listener.Start();
+            try
+            {
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    HttpListenerContext context = listener.GetContext();
+                    releaseRequest.Wait(TimeSpan.FromSeconds(30));
+                    context.Response.Abort();
+                });
+
+                ServiceContext serviceContext = new ServiceContext("1234567890", IntuitServicesType.QBO, new OAuth2RequestValidator("bearertoken"));
+                serviceContext.IppConfiguration.BaseUrl.Qbo = baseUrl;
+                serviceContext.Timeout = 500;
+                serviceContext.TrackingID = Guid.NewGuid();
+                SyncRestHandler handler = new SyncRestHandler(serviceContext);
+                string resourceUri = string.Format("v3/company/{0}/customer/1", serviceContext.RealmId);
+                RequestParameters parameters = new RequestParameters(resourceUri, HttpVerbType.GET, CoreConstants.CONTENTTYPE_APPLICATIONXML);
+                HttpWebRequest request = handler.PrepareRequest(parameters, null);
+
+                IdsException exception = Assert.ThrowsException<IdsException>(() => handler.GetResponse(request));
+
+                CommunicationException communicationException = exception.InnerException as CommunicationException;
+                Assert.IsNotNull(communicationException, "Expected a CommunicationException, got: " + exception);
+                WebException webException = communicationException.InnerException as WebException;
+                Assert.IsNotNull(webException);
+                Assert.IsNull(webException.Response);
+                Assert.AreEqual(webException.Status.ToString(), communicationException.ErrorCode);
+                Assert.AreEqual(serviceContext.TrackingID.Value.ToString(), exception.Intuit_Tid);
+            }
+            finally
+            {
+                releaseRequest.Set();
+                listener.Stop();
+                ((IDisposable)listener).Dispose();
+            }
+        }
+
+        /// <summary>
+        /// A batch whose connection is dropped after the server has read the request throws an exception carrying
+        /// the WebException, not "The Response Stream was null or empty".
+        /// </summary>
+        [TestMethod]
+        public void BatchExecuteConnectionDroppedCarriesWebExceptionTest()
+        {
+            TcpListener server = new TcpListener(IPAddress.Loopback, 0);
+            server.Start();
+            try
+            {
+                System.Threading.Tasks.Task.Run(() => ReadRequestAndDropConnection(server));
+
+                ServiceContext serviceContext = new ServiceContext("1234567890", IntuitServicesType.QBO, new OAuth2RequestValidator("bearertoken"));
+                serviceContext.IppConfiguration.BaseUrl.Qbo = string.Format("http://127.0.0.1:{0}/", ((IPEndPoint)server.LocalEndpoint).Port);
+                Intuit.Ipp.DataService.Batch batch = new Intuit.Ipp.DataService.DataService(serviceContext).CreateNewBatch();
+                batch.Add(new Customer { DisplayName = "Batch Customer" }, "bId1", OperationEnum.create);
+
+                IdsException exception = Assert.ThrowsException<IdsException>(() => batch.Execute());
+
+                CommunicationException communicationException = exception.InnerException as CommunicationException;
+                Assert.IsNotNull(communicationException, "Expected a CommunicationException, got: " + exception);
+                WebException webException = communicationException.InnerException as WebException;
+                Assert.IsNotNull(webException, "Expected the WebException, got: " + exception);
+                Assert.IsNull(webException.Response);
+                Assert.AreEqual(webException.Status.ToString(), communicationException.ErrorCode);
+            }
+            finally
+            {
+                server.Stop();
+            }
+        }
+
+        /// <summary>
+        /// A batch answered with an HTTP 200 and an empty body throws "The Response Stream was null or empty"
+        /// carrying the intuit_tid response header.
+        /// </summary>
+        [TestMethod]
+        public void BatchExecuteEmptyResponseCarriesIntuitTidTest()
+        {
+            string intuitTid = "1-5f3c9a2b-0e1d4c8a9b7f6e5d";
+            string baseUrl = string.Format("http://localhost:{0}/", GetFreePort());
+
+            HttpListener listener = new HttpListener();
+            listener.Prefixes.Add(baseUrl);
+            listener.Start();
+            try
+            {
+                System.Threading.Tasks.Task.Run(() => RespondWithOk(listener, string.Empty, intuitTid));
+
+                ServiceContext serviceContext = new ServiceContext("1234567890", IntuitServicesType.QBO, new OAuth2RequestValidator("bearertoken"));
+                serviceContext.IppConfiguration.BaseUrl.Qbo = baseUrl;
+                Intuit.Ipp.DataService.Batch batch = new Intuit.Ipp.DataService.DataService(serviceContext).CreateNewBatch();
+                batch.Add(new Customer { DisplayName = "Batch Customer" }, "bId1", OperationEnum.create);
+
+                IdsException exception = Assert.ThrowsException<IdsException>(() => batch.Execute());
+
+                Assert.IsInstanceOfType(exception.InnerException, typeof(CommunicationException));
+                Assert.AreEqual(intuitTid, exception.Intuit_Tid);
+            }
+            finally
+            {
+                listener.Stop();
+                ((IDisposable)listener).Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Reads one full HTTP request and closes the connection without sending a response.
+        /// </summary>
+        private static void ReadRequestAndDropConnection(TcpListener server)
+        {
+            using (TcpClient client = server.AcceptTcpClient())
+            using (StreamReader reader = new StreamReader(client.GetStream(), Encoding.ASCII))
+            {
+                int contentLength = 0;
+                string line;
+                while (!string.IsNullOrEmpty(line = reader.ReadLine()))
+                {
+                    if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        contentLength = int.Parse(line.Substring("Content-Length:".Length).Trim());
+                    }
+                }
+
+                reader.ReadBlock(new char[contentLength], 0, contentLength);
+            }
+        }
+
+        /// <summary>
         /// Gets a free port on the loopback interface.
         /// </summary>
         private static int GetFreePort()
@@ -288,9 +429,9 @@ namespace Intuit.Ipp.Core.Test
         }
 
         /// <summary>
-        /// Answers one request with an HTTP 200 whose body contains a fault.
+        /// Answers one request with an HTTP 200 carrying the given body.
         /// </summary>
-        private static void RespondWithFault(HttpListener listener, string faultResponse, string intuitTid)
+        private static void RespondWithOk(HttpListener listener, string responseBody, string intuitTid)
         {
             HttpListenerContext context = listener.GetContext();
             if (intuitTid != null)
@@ -298,7 +439,7 @@ namespace Intuit.Ipp.Core.Test
                 context.Response.Headers.Add("intuit_tid", intuitTid);
             }
 
-            byte[] body = Encoding.UTF8.GetBytes(faultResponse);
+            byte[] body = Encoding.UTF8.GetBytes(responseBody);
             context.Response.StatusCode = 200;
             context.Response.ContentType = CoreConstants.CONTENTTYPE_APPLICATIONXML;
             context.Response.ContentLength64 = body.Length;

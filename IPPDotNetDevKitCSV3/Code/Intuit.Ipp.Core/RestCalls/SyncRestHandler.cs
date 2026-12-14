@@ -26,6 +26,7 @@ namespace Intuit.Ipp.Core.Rest
     using System;
     using System.IO;
     using System.Net;
+    using System.Runtime.CompilerServices;
     using Intuit.Ipp.Diagnostics;
     using Intuit.Ipp.Exception;
     using Intuit.Ipp.Utility; 
@@ -48,6 +49,12 @@ namespace Intuit.Ipp.Core.Rest
         /// Sole purpose is to populate exceptions built outside ParseResponse.
         /// </summary>
         private string currentCallIntuitTid;
+
+        /// <summary>
+        /// How each request prepared by this handler was built, so that a retry can send a new copy.
+        /// An HttpWebRequest can only be sent once.
+        /// </summary>
+        private readonly ConditionalWeakTable<HttpWebRequest, Func<HttpWebRequest>> requestBuilders = new ConditionalWeakTable<HttpWebRequest, Func<HttpWebRequest>>();
 
         /// <summary>
         /// Initializes a new instance of the <see cref="SyncRestHandler"/> class.
@@ -95,6 +102,13 @@ namespace Intuit.Ipp.Core.Rest
             {
                 request.Timeout = timeout.Value;
             }
+
+            // Remember how to build this request again, for retries.
+            if (this.context.IppConfiguration.RetryPolicy != null)
+            {
+                this.requestBuilders.Add(request, () => this.PrepareRequest(requestParameters, requestBody, oauthRequestUri, includeRequestId));
+            }
+
             return request;
         }
 
@@ -121,9 +135,14 @@ namespace Intuit.Ipp.Core.Rest
                 else
                 {
                     // If no then call the rest service using the execute action of retry framework.
+                    // Each retry sends a new copy of the request.
+                    this.context.IppConfiguration.RetryPolicy.SetContextIfMissing(this.context);
+                    bool firstAttempt = true;
                     this.context.IppConfiguration.RetryPolicy.ExecuteAction(() =>
                     {
-                        response = this.CallRestService(request);
+                        HttpWebRequest attemptRequest = firstAttempt ? request : this.GetRequestForRetry(request);
+                        firstAttempt = false;
+                        response = this.CallRestService(attemptRequest);
                     });
                 }
                 if (request != null && request.RequestUri != null && request.RequestUri.Segments != null)
@@ -197,6 +216,13 @@ namespace Intuit.Ipp.Core.Rest
             }
             else
             {
+                if (string.IsNullOrWhiteSpace(response))
+                {
+                    IdsException emptyResponseException = new IdsException(Properties.Resources.CommunicationErrorMessage, new CommunicationException(Properties.Resources.ResponseStreamNullOrEmptyMessage));
+                    emptyResponseException.Intuit_Tid = this.currentCallIntuitTid;
+                    throw emptyResponseException;
+                }
+
                 // Check the response if there are any fault tags and throw appropriate exceptions.
                 IdsException exception = handler.ParseErrorResponseAndPrepareException(response);
                 if (exception != null)
@@ -231,9 +257,14 @@ namespace Intuit.Ipp.Core.Rest
                 else
                 {
                     // If no then call the rest service using the execute action of retry framework.
+                    // Each retry sends a new copy of the request.
+                    this.context.IppConfiguration.RetryPolicy.SetContextIfMissing(this.context);
+                    bool firstAttempt = true;
                     this.context.IppConfiguration.RetryPolicy.ExecuteAction(() =>
                     {
-                       receivedBytes = GetRestServiceCallResponseStream(request);
+                       HttpWebRequest attemptRequest = firstAttempt ? request : this.GetRequestForRetry(request);
+                       firstAttempt = false;
+                       receivedBytes = GetRestServiceCallResponseStream(attemptRequest);
                     });
                 }
             }
@@ -261,6 +292,35 @@ namespace Intuit.Ipp.Core.Rest
             }
 
             return receivedBytes;
+        }
+
+        /// <summary>
+        /// Returns a new copy of a prepared request, for a retry attempt.
+        /// </summary>
+        /// <param name="request">The request as first prepared.</param>
+        /// <returns>A new request built the same way, or the same request if this handler didn't prepare it.</returns>
+        private HttpWebRequest GetRequestForRetry(HttpWebRequest request)
+        {
+            Func<HttpWebRequest> buildRequest;
+            if (request != null && this.requestBuilders.TryGetValue(request, out buildRequest))
+            {
+                HttpWebRequest copy = buildRequest();
+
+                // GetPdf, SendEmail and Download change these headers after the request is prepared.
+                if (copy.Accept != request.Accept)
+                {
+                    copy.Accept = request.Accept;
+                }
+
+                if (copy.ContentType != request.ContentType)
+                {
+                    copy.ContentType = request.ContentType;
+                }
+
+                return copy;
+            }
+
+            return request;
         }
 
         /// <summary>

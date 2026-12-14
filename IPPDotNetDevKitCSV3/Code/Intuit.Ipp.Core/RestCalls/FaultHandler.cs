@@ -199,6 +199,21 @@ namespace Intuit.Ipp.Core.Rest
                         idsException.Intuit_Tid = response_intuit_tid_header;
                     }
                 }
+                else
+                {
+                    // No HTTP response (DNS failure, timeout, dropped connection, TLS failure).
+                    idsException = new IdsException(
+                        Intuit.Ipp.Core.Properties.Resources.CommunicationErrorMessage,
+                        new CommunicationException(
+                            webException.Message,
+                            webException.Status.ToString(),
+                            webException.Source,
+                            webException));
+                    if (this.context.TrackingID.HasValue)
+                    {
+                        idsException.Intuit_Tid = this.context.TrackingID.Value.ToString();
+                    }
+                }
             }
 
             // Return the Ids Exception.
