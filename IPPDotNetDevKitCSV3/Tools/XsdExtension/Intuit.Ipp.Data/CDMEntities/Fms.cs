@@ -1478,6 +1478,9 @@ namespace Intuit.Ipp.Data {
         DiscountLineDetail,
         
         /// <remarks/>
+        LineLevelDiscountLineDetail,
+        
+        /// <remarks/>
         TaxLineDetail,
         
         /// <remarks/>
@@ -8290,7 +8293,10 @@ namespace Intuit.Ipp.Data {
         /// the date when the transaction is created in the system. [br
         /// /]For "posting" transactions, this is the posting date that
         /// affects the financial statements. If the date is not supplied,
-        /// the current date on the server is used.
+        /// the current date on the server is used. For QBO Advanced and
+        /// IES companies with posting-date separation enabled, PostingDate,
+        /// not TxnDate, determines the GL posting period; see PostingDate
+        /// and DocumentDate on posting transaction types.
         /// Description: QBW: The
         /// nominal, user entered, date of the transaction. [br /]Often, but
         /// not required to be, the date the transaction was created in the
@@ -9009,6 +9015,7 @@ namespace Intuit.Ipp.Data {
         [System.Xml.Serialization.XmlElementAttribute("ItemBasedExpenseLineDetail", typeof(ItemBasedExpenseLineDetail))]
         [System.Xml.Serialization.XmlElementAttribute("ItemReceiptLineDetail", typeof(ItemReceiptLineDetail))]
         [System.Xml.Serialization.XmlElementAttribute("JournalEntryLineDetail", typeof(JournalEntryLineDetail))]
+        [System.Xml.Serialization.XmlElementAttribute("LineLevelDiscountLineDetail", typeof(LineLevelDiscountLineDetail))]
         [System.Xml.Serialization.XmlElementAttribute("PaymentLineDetail", typeof(PaymentLineDetail))]
         [System.Xml.Serialization.XmlElementAttribute("PurchaseOrderItemLineDetail", typeof(PurchaseOrderItemLineDetail))]
         [System.Xml.Serialization.XmlElementAttribute("ReimburseLineDetail", typeof(ReimburseLineDetail))]
@@ -9963,6 +9970,7 @@ namespace Intuit.Ipp.Data {
     }
     
     /// <remarks/>
+    [System.Xml.Serialization.XmlIncludeAttribute(typeof(LineLevelDiscountLineDetail))]
     [System.Xml.Serialization.XmlIncludeAttribute(typeof(DiscountLineDetail))]
     [System.CodeDom.Compiler.GeneratedCodeAttribute("Intuit.Ipp.XsdExtension", "1.0.0")]
     [System.SerializableAttribute()]
@@ -11232,6 +11240,45 @@ namespace Intuit.Ipp.Data {
             }
             set {
                 this.entityRefField = value;
+            }
+        }
+    }
+    
+    /// <remarks/>
+    /// <summary>
+    /// 
+    /// Product: QBO
+    /// Description: Per-item line-level discount block.
+    /// PercentBased=true requires DiscountPercent. PercentBased=false
+    /// requires Line.Amount. SourceLineRef is required and must reference
+    /// an existing SalesItemLineDetail.Id in the same transaction.
+    /// 
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCodeAttribute("Intuit.Ipp.XsdExtension", "1.0.0")]
+    [System.SerializableAttribute()]
+    [System.Diagnostics.DebuggerStepThroughAttribute()]
+    [System.ComponentModel.DesignerCategoryAttribute("code")]
+    [System.Xml.Serialization.XmlTypeAttribute(Namespace="http://schema.intuit.com/finance/v3")]
+    [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
+    public partial class LineLevelDiscountLineDetail : DiscountOverride {
+        
+        private ReferenceType sourceLineRefField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: Reference to the Line.Id of the
+        /// SalesItemLineDetail this discount applies to. Required on
+        /// create and update. Must remain stable through sparse update.
+        /// 
+        /// </summary>
+        public ReferenceType SourceLineRef {
+            get {
+                return this.sourceLineRefField;
+            }
+            set {
+                this.sourceLineRefField = value;
             }
         }
     }
@@ -15774,6 +15821,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class Invoice : SalesTransaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private decimal depositField;
         
         private bool depositFieldSpecified;
@@ -15867,6 +15922,89 @@ namespace Intuit.Ipp.Data {
         private bool subscriptionPaymentsSettingFieldSpecified;
         
         private TxnRetainageDetail txnRetainageDetailField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -16959,11 +17097,102 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class SalesReceipt : SalesTransaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private IntuitAnyType salesReceiptExField;
         
         private decimal lessCISField;
         
         private bool lessCISFieldSpecified;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -20034,6 +20263,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class Purchase : Transaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private ReferenceType accountRefField;
         
         private ReferenceType paymentMethodRefField;
@@ -20081,6 +20318,89 @@ namespace Intuit.Ipp.Data {
         private bool includeInAnnualTPARField;
         
         private bool includeInAnnualTPARFieldSpecified;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -20636,6 +20956,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class Bill : PurchaseByVendor {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private ReferenceType payerRefField;
         
         private ReferenceType salesTermRefField;
@@ -20667,6 +20995,89 @@ namespace Intuit.Ipp.Data {
         private bool includeInAnnualTPARField;
         
         private bool includeInAnnualTPARFieldSpecified;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -20926,6 +21337,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class VendorCredit : PurchaseByVendor {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private PhysicalAddress vendorAddrField;
         
         private IntuitAnyType vendorCreditExField;
@@ -20937,6 +21356,89 @@ namespace Intuit.Ipp.Data {
         private bool includeInAnnualTPARField;
         
         private bool includeInAnnualTPARFieldSpecified;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -21049,6 +21551,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class VendorPrepayment : Transaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private ReferenceType vendorRefField;
         
         private ReferenceType accountRefField;
@@ -21070,6 +21580,89 @@ namespace Intuit.Ipp.Data {
         private PhysicalAddress vendorAddrField;
         
         private IntuitAnyType vendorPrepaymentExField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -21752,6 +22345,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class Payment : Transaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private ReferenceType customerRefField;
         
         private ReferenceType remitToRefField;
@@ -21787,6 +22388,89 @@ namespace Intuit.Ipp.Data {
         private bool paymentExtendedTypeFieldSpecified;
         
         private IntuitAnyType paymentExField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -22521,6 +23205,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class InventoryAdjustment : Transaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private bool shippingAdjustmentField;
         
         private bool shippingAdjustmentFieldSpecified;
@@ -22528,6 +23220,89 @@ namespace Intuit.Ipp.Data {
         private ReferenceType adjustAccountRefField;
         
         private ReferenceType customerRefField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -24482,6 +25257,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class BillPayment : Transaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private ReferenceType vendorRefField;
         
         private PhysicalAddress vendorAddrField;
@@ -24499,6 +25282,89 @@ namespace Intuit.Ipp.Data {
         private bool totalAmtFieldSpecified;
         
         private IntuitAnyType billPaymentExField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -24725,6 +25591,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class Deposit : Transaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private ReferenceType depositToAccountRefField;
         
         private CashBackInfo cashBackField;
@@ -24742,6 +25616,89 @@ namespace Intuit.Ipp.Data {
         private bool homeTotalAmtFieldSpecified;
         
         private IntuitAnyType depositExField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -24893,6 +25850,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class Transfer : Transaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private ReferenceType fromAccountRefField;
         
         private ReferenceType toAccountRefField;
@@ -24904,6 +25869,89 @@ namespace Intuit.Ipp.Data {
         private ReferenceType classRefField;
         
         private IntuitAnyType transferExField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -25500,6 +26548,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class CreditMemo : SalesTransaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private decimal remainingCreditField;
         
         private bool remainingCreditFieldSpecified;
@@ -25507,6 +26563,89 @@ namespace Intuit.Ipp.Data {
         private ReferenceType invoiceRefField;
         
         private IntuitAnyType creditMemoExField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -25584,11 +26723,102 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class RefundReceipt : SalesTransaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private decimal remainingCreditField;
         
         private bool remainingCreditFieldSpecified;
         
         private IntuitAnyType refundReceiptExField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -25648,6 +26878,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class CreditCardPaymentTxn : Transaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private ReferenceType creditCardAccountRefField;
         
         private ReferenceType bankAccountRefField;
@@ -25667,6 +26905,89 @@ namespace Intuit.Ipp.Data {
         private string memoField;
         
         private IntuitAnyType creditCardPaymentExField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>
@@ -27444,6 +28765,14 @@ namespace Intuit.Ipp.Data {
     [System.Xml.Serialization.XmlRootAttribute(Namespace="http://schema.intuit.com/finance/v3", IsNullable=true)]
     public partial class JournalEntry : Transaction {
         
+        private System.DateTime documentDateField;
+        
+        private bool documentDateFieldSpecified;
+        
+        private System.DateTime postingDateField;
+        
+        private bool postingDateFieldSpecified;
+        
         private bool adjustmentField;
         
         private bool adjustmentFieldSpecified;
@@ -27469,6 +28798,89 @@ namespace Intuit.Ipp.Data {
         private bool homeTotalAmtFieldSpecified;
         
         private IntuitAnyType journalEntryExField;
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date on the source document
+        /// (invoice, bill, check). Populated only for companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; absent otherwise.
+        /// When populated, always equals TxnDate. Exposed
+        /// alongside PostingDate so API clients can distinguish
+        /// "legacy company, feature never enabled" (both absent)
+        /// from "feature enabled, transaction deliberately
+        /// unposted" (DocumentDate populated, PostingDate absent).
+        /// AR/AP aging, due dates, terms, printing, bank
+        /// reconciliation, FX rate lookup and sales-tax period
+        /// continue to read TxnDate — the semantics of
+        /// DocumentDate and TxnDate are identical when
+        /// DocumentDate is populated.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime DocumentDate {
+            get {
+                return this.documentDateField;
+            }
+            set {
+                this.documentDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool DocumentDateSpecified {
+            get {
+                return this.documentDateFieldSpecified;
+            }
+            set {
+                this.documentDateFieldSpecified = value;
+            }
+        }
+        
+        /// <remarks/>
+        /// <summary>
+        /// 
+        /// Product: QBO
+        /// Description: The date this transaction posts to
+        /// the general ledger and determines its GL posting
+        /// period, distinct from TxnDate, the document date.
+        /// Only exposed for QBO Advanced and IES companies
+        /// with the "Allow mismatch between posting date and
+        /// document date" option enabled; otherwise this field
+        /// is hidden and PostingDate always matches TxnDate.
+        /// By default, PostingDate equals TxnDate; if TxnDate
+        /// falls in a closed period, PostingDate automatically
+        /// rolls forward to the first day of the next open period.
+        /// Once a transaction's PostingDate falls in a closed
+        /// period, no GL-impacting edit is permitted without
+        /// explicitly reopening that period.
+        /// 
+        /// </summary>
+        [System.Xml.Serialization.XmlElementAttribute(DataType="dateTime")]
+        public System.DateTime PostingDate {
+            get {
+                return this.postingDateField;
+            }
+            set {
+                this.postingDateField = value;
+            }
+        }
+        
+        /// <remarks/>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        [JsonIgnore()]
+        public bool PostingDateSpecified {
+            get {
+                return this.postingDateFieldSpecified;
+            }
+            set {
+                this.postingDateFieldSpecified = value;
+            }
+        }
         
         /// <remarks/>
         /// <summary>

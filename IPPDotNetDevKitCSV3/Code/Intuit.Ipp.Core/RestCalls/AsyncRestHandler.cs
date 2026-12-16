@@ -466,6 +466,7 @@ namespace Intuit.Ipp.Core.Rest
                 if (string.IsNullOrWhiteSpace(resultString))
                 {
                     exception = new IdsException(Resources.CommunicationErrorMessage, new CommunicationException(Resources.ResponseStreamNullOrEmptyMessage));
+                    exception.Intuit_Tid = response_intuit_tid_header;
                     resultArguments = new AsyncCallCompletedEventArgs(null, exception);
                 }
                 else
